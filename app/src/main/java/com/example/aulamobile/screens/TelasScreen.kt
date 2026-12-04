@@ -1,6 +1,5 @@
 package com.example.aulatelas.screens
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,6 +10,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Medication
@@ -22,35 +22,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.auth.FirebaseAuth
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
-import org.json.JSONArray
-import org.json.JSONObject
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.aulamobile.data.Medicine
+import com.example.aulamobile.data.MedicineViewModel
 
 private val Green = Color(0xFF198754)
 private val LightGreen = Color(0xFFEAF6EF)
 private val Ink = Color(0xFF1C2922)
 private val Red = Color(0xFFB42318)
 private val LightRed = Color(0xFFFDECEA)
-
-// takenDate guarda o dia (yyyy-MM-dd) em que a dose foi marcada.
-// Assim, a dose volta a ficar "pendente" automaticamente no dia seguinte.
-private data class Medicine(
-    val id: Int,
-    val name: String,
-    val dosage: String,
-    val time: String,
-    val notes: String = "",
-    val takenDate: String = ""
-)
 
 private enum class DoseStatus { TAKEN, LATE, PENDING }
 
@@ -75,64 +63,14 @@ private fun parseTime(text: String): Int? {
 private fun formatTime(minutes: Int): String =
     String.format(Locale.getDefault(), "%02d:%02d", minutes / 60, minutes % 60)
 
-private fun sampleMedicines(): List<Medicine> = listOf(
-    Medicine(1, "Vitamina C", "1 comprimido", "08:00", "Após o café da manhã"),
-    Medicine(2, "Medicamento prescrito", "Conforme receita", "14:00", "Exemplo demonstrativo"),
-    Medicine(3, "Vitamina D", "1 cápsula", "20:00", "Após o jantar")
-)
-
-// ---- Armazenamento local (por usuário logado) ----
-private fun storageKey(): String =
-    "meds_" + (FirebaseAuth.getInstance().currentUser?.uid ?: "local")
-
-private fun loadMedicines(context: Context): List<Medicine> {
-    val prefs = context.getSharedPreferences("saude_em_dia", Context.MODE_PRIVATE)
-    val raw = prefs.getString(storageKey(), null) ?: return sampleMedicines()
-    return try {
-        val arr = JSONArray(raw)
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Medicine(
-                id = o.getInt("id"),
-                name = o.getString("name"),
-                dosage = o.getString("dosage"),
-                time = o.getString("time"),
-                notes = o.optString("notes", ""),
-                takenDate = o.optString("takenDate", "")
-            )
-        }
-    } catch (e: Exception) {
-        sampleMedicines()
-    }
-}
-
-private fun saveMedicines(context: Context, list: List<Medicine>) {
-    val arr = JSONArray()
-    list.forEach { m ->
-        val o = JSONObject()
-        o.put("id", m.id)
-        o.put("name", m.name)
-        o.put("dosage", m.dosage)
-        o.put("time", m.time)
-        o.put("notes", m.notes)
-        o.put("takenDate", m.takenDate)
-        arr.put(o)
-    }
-    context.getSharedPreferences("saude_em_dia", Context.MODE_PRIVATE)
-        .edit().putString(storageKey(), arr.toString()).apply()
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TelasScreen(onLogout: () -> Unit = {}) {
-    val context = LocalContext.current
+fun TelasScreen(onLogout: () -> Unit = {}, vm: MedicineViewModel = viewModel()) {
 
     // Abre primeiro na funcionalidade principal do app: acompanhar a rotina diária.
     var selectedTab by remember { mutableIntStateOf(1) }
-    var medicines by remember { mutableStateOf(loadMedicines(context)) }
-
-    // Salva sempre que a lista mudar
-    LaunchedEffect(medicines) { saveMedicines(context, medicines) }
+    // A lista vem do banco (Room) e se atualiza sozinha quando algo muda
+    val medicines by vm.medicines.collectAsState()
 
     // Relógio: atualiza a cada 30s para a dose virar "atrasada" na hora certa
     var now by remember { mutableIntStateOf(nowMinutes()) }
@@ -151,9 +89,7 @@ fun TelasScreen(onLogout: () -> Unit = {}) {
     }
 
     fun toggleTaken(m: Medicine) {
-        medicines = medicines.map {
-            if (it.id == m.id) it.copy(takenDate = if (it.takenDate == today) "" else today) else it
-        }
+        vm.update(m.copy(takenDate = if (m.takenDate == today) "" else today))
     }
 
     val sorted = medicines.sortedBy { parseTime(it.time) ?: 0 }
@@ -180,6 +116,7 @@ fun TelasScreen(onLogout: () -> Unit = {}) {
                                 0 -> "Seus medicamentos"
                                 1 -> "Acompanhamento diário"
                                 2 -> "Dicas de cuidado"
+                                4 -> "Fotos da internet"
                                 else -> "Seu perfil"
                             },
                             style = MaterialTheme.typography.labelMedium,
@@ -199,7 +136,7 @@ fun TelasScreen(onLogout: () -> Unit = {}) {
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Default.Medication, null) },
-                    label = { Text("Medicamentos", fontSize = 11.sp, maxLines = 1) }
+                    label = { Text("Remédios", fontSize = 11.sp, maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
@@ -212,6 +149,12 @@ fun TelasScreen(onLogout: () -> Unit = {}) {
                     onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Default.Lightbulb, null) },
                     label = { Text("Dicas", fontSize = 11.sp, maxLines = 1) }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
+                    icon = { Icon(Icons.Default.Image, null) },
+                    label = { Text("Fotos", fontSize = 11.sp, maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
@@ -518,6 +461,9 @@ fun TelasScreen(onLogout: () -> Unit = {}) {
         } else if (selectedTab == 2) {
             // ---------------- TELA 3: DICAS ----------------
             DicasScreen(Modifier.padding(padding))
+        } else if (selectedTab == 4) {
+            // ---------------- FOTOS (Retrofit + Coil) ----------------
+            FotosScreen(Modifier.padding(padding))
         } else {
             // ---------------- TELA 4: PERFIL ----------------
             PerfilScreen(
@@ -578,18 +524,17 @@ fun TelasScreen(onLogout: () -> Unit = {}) {
                         parsedTime?.let { minutes ->
                             val cleanTime = formatTime(minutes)
                             val old = editing
-                            medicines = if (old == null) {
-                                val newId = (medicines.maxOfOrNull { it.id } ?: 0) + 1
-                                medicines + Medicine(newId, name.trim(), dosage.trim(), cleanTime, notes.trim())
+                            if (old == null) {
+                                vm.add(name.trim(), dosage.trim(), cleanTime, notes.trim())
                             } else {
-                                medicines.map {
-                                    if (it.id == old.id) old.copy(
+                                vm.update(
+                                    old.copy(
                                         name = name.trim(),
                                         dosage = dosage.trim(),
                                         time = cleanTime,
                                         notes = notes.trim()
-                                    ) else it
-                                }
+                                    )
+                                )
                             }
                             showForm = false
                         }
@@ -609,7 +554,7 @@ fun TelasScreen(onLogout: () -> Unit = {}) {
             text = { Text("${target.name} será removido da sua rotina.") },
             confirmButton = {
                 TextButton(onClick = {
-                    medicines = medicines.filterNot { it.id == target.id }
+                    vm.delete(target)
                     toDelete = null
                 }) { Text("Excluir", color = Red) }
             },

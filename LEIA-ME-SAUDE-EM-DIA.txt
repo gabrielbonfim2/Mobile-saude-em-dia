@@ -18,7 +18,7 @@ LÓGICA PRÓPRIA (além do CRUD)
 
 DADOS
 - Login/cadastro: Firebase Authentication.
-- Medicamentos: salvos no aparelho (SharedPreferences), separados por usuário logado.
+- Medicamentos: salvos no aparelho com Room (banco saude_em_dia.db), separados por usuário logado.
 - Não envia notificações e não calcula dosagem. Não substitui orientação de profissional de saúde.
 
 COMO ABRIR
